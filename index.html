@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aplikasi Verifikasi Wajah</title>
+    <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/dist/face-api.min.js"></script>
+    <style>
+        * {box-sizing:border-box;font-family:Arial,sans-serif;margin:0;padding:0}
+        body{background:#f0f4f8;padding:20px}
+        .layer{display:none}
+        .layer.active{display:block}
+        .container{max-width:420px;margin:0 auto;background:white;padding:24px;border-radius:16px;box-shadow:0 4px 12px #00000018}
+        h2{text-align:center;margin-bottom:20px;color:#222}
+        input{width:100%;padding:12px;margin:10px 0;border:1px solid #ddd;border-radius:8px;font-size:16px}
+        button{width:100%;padding:13px;margin-top:12px;border:none;border-radius:8px;background:#2563eb;color:white;font-size:17px;cursor:pointer}
+        button:hover{background:#1d4ed8}
+        video,canvas{width:100%;border-radius:10px;margin:12px 0}
+        .alert{padding:14px;border-radius:10px;text-align:center;font-weight:bold;margin-top:15px;font-size:18px}
+        .success{background:#dcfce7;color:#166534}
+        .error{background:#fee2e2;color:#991b1b}
+    </style>
+</head>
+<body>
+
+    <!-- LAYER 1 : FORM LOGIN -->
+    <div class="layer active" id="layer1">
+        <div class="container">
+            <h2>Login</h2>
+            <input type="text" id="username" placeholder="Username">
+            <input type="password" id="password" placeholder="Password">
+            <button onclick="login()">Masuk</button>
+        </div>
+    </div>
+
+    <!-- LAYER 2 : PENDAFTARAN WAJAH -->
+    <div class="layer" id="layer2">
+        <div class="container">
+            <h2>Pendaftaran Wajah</h2>
+            <video id="registerVideo" autoplay playsinline></video>
+            <button onclick="daftarWajah()">Daftarkan Wajah</button>
+        </div>
+    </div>
+
+    <!-- LAYER 3 : VERIFIKASI WAJAH -->
+    <div class="layer" id="layer3">
+        <div class="container">
+            <h2>Verifikasi Wajah</h2>
+            <video id="verifyVideo" autoplay playsinline></video>
+            <button onclick="verifikasiWajah()">Verifikasi Sekarang</button>
+            <div id="pesanVerifikasi"></div>
+        </div>
+    </div>
+
+<script>
+// ========== LAYER 1 : LOGIN ==========
+function login(){
+    const user = document.getElementById('username').value;
+    const pass = document.getElementById('password').value;
+    if(user === "admin" && pass === "admin"){
+        bukaLayer(2);
+        mulaiKameraDaftar();
+    }else{
+        alert("Username atau Password salah!");
+    }
+}
+
+function bukaLayer(nomor){
+    document.querySelectorAll('.layer').forEach(l=>l.classList.remove('active'));
+    document.getElementById('layer'+nomor).classList.add('active');
+}
+
+// ========== FACE API LOAD MODEL ==========
+let modelLoaded = false;
+async function muatModel(){
+    await faceapi.loadSsdMobilenetv1Model('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/');
+    await faceapi.loadFaceLandmarkModel('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/');
+    await faceapi.loadFaceRecognitionModel('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/');
+    modelLoaded = true;
+}
+muatModel();
+
+// ========== LAYER 2 : KAMERA PENDAFTARAN ==========
+let streamDaftar;
+async function mulaiKameraDaftar(){
+    const video = document.getElementById('registerVideo');
+    streamDaftar = await navigator.mediaDevices.getUserMedia({video:true});
+    video.srcObject = streamDaftar;
+}
+
+async function daftarWajah(){
+    if(!modelLoaded){alert("Model sedang dimuat, tunggu sebentar!");return;}
+    const video = document.getElementById('registerVideo');
+    const deteksi = await faceapi.detectSingleFace(video).withFaceLandmarks().withFaceDescriptor();
+    if(!deteksi){
+        alert("Wajah tidak terdeteksi, coba lagi!");
+        return;
+    }
+    // Simpan vektor wajah ke localStorage
+    const vektorWajah = Array.from(deteksi.descriptor);
+    localStorage.setItem('vektorWajahTersimpan', JSON.stringify(vektorWajah));
+    
+    // Hentikan kamera pendaftaran
+    if(streamDaftar) streamDaftar.getTracks().forEach(track=>track.stop());
+    
+    // Pindah ke Layer 3
+    bukaLayer(3);
+    mulaiKameraVerifikasi();
+}
+
+// ========== LAYER 3 : KAMERA VERIFIKASI ==========
+let streamVerifikasi;
+async function mulaiKameraVerifikasi(){
+    const video = document.getElementById('verifyVideo');
+    streamVerifikasi = await navigator.mediaDevices.getUserMedia({video:true});
+    video.srcObject = streamVerifikasi;
+}
+
+async function verifikasiWajah(){
+    if(!modelLoaded){alert("Model sedang dimuat, tunggu sebentar!");return;}
+    const video = document.getElementById('verifyVideo');
+    const pesan = document.getElementById('pesanVerifikasi');
+    const dataTersimpan = localStorage.getItem('vektorWajahTersimpan');
+    if(!dataTersimpan){
+        pesan.innerHTML = `<div class="alert error">Belum ada wajah yang terdaftar!</div>`;
+        return;
+    }
+
+    const deteksi = await faceapi.detectSingleFace(video).withFaceLandmarks().withFaceDescriptor();
+    if(!deteksi){
+        pesan.innerHTML = `<div class="alert error">verifikasi wajah gagal</div>`;
+        return;
+    }
+
+    const vektorTersimpan = new Float32Array(JSON.parse(dataTersimpan));
+    const jarak = faceapi.euclideanDistance(deteksi.descriptor, vektorTersimpan);
+
+    if(jarak < 0.6){
+        pesan.innerHTML = `<div class="alert success">verifikasi wajah berhasil</div>`;
+        // Tutup aplikasi dalam 2,5 detik
+        setTimeout(()=>{
+            if(streamVerifikasi) streamVerifikasi.getTracks().forEach(track=>track.stop());
+            window.close();
+        }, 2500);
+    }else{
+        pesan.innerHTML = `<div class="alert error">verifikasi wajah gagal</div>`;
+    }
+}
+</script>
+</body>
+</html>
