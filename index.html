@@ -20,9 +20,24 @@
         .success{background:#dcfce7;color:#166534}
         .error{background:#fee2e2;color:#991b1b}
         .info{background:#e0f2fe;color:#075985;text-align:center;padding:12px;border-radius:8px;margin-bottom:12px;font-size:15px}
+        /* ===== KILATAN WARNA PELANGI ===== */
+        .overlayPelangi{
+            position:fixed;
+            top:0;
+            left:0;
+            width:100%;
+            height:100%;
+            pointer-events:none;
+            z-index:999;
+            transition: background 0.7s;
+            background:transparent;
+        }
     </style>
 </head>
 <body>
+
+    <!-- OVERLAY KILATAN PELANGI -->
+    <div class="overlayPelangi" id="pelangi"></div>
 
     <!-- LAYER 1 : FORM LOGIN -->
     <div class="layer active" id="layer1">
@@ -34,7 +49,7 @@
         </div>
     </div>
 
-    <!-- LAYER 2 : PENDAFTARAN WAJAH -->
+    <!-- LAYER 2 : PENDAFTARAN WAJAH (TANPA PELANGI) -->
     <div class="layer" id="layer2">
         <div class="container">
             <h2>Pendaftaran Wajah</h2>
@@ -44,13 +59,13 @@
         </div>
     </div>
 
-    <!-- LAYER 3 : VERIFIKASI WAJAH -->
+    <!-- LAYER 3 : VERIFIKASI WAJAH (DENGAN PELANGI) -->
     <div class="layer" id="layer3">
         <div class="container">
             <h2>Verifikasi Wajah</h2>
             <div class="info" id="statusVerif">⏳ Memuat model...</div>
             <video id="verifyVideo" autoplay playsinline muted></video>
-            <button id="btnVerif" onclick="verifikasiWajah()" disabled>Verifikasi Sekarang</button>
+            <button id="btnVerif" onclick="verifikasiWajahPelangi()" disabled>Verifikasi Sekarang</button>
             <div id="pesanVerifikasi"></div>
         </div>
     </div>
@@ -78,7 +93,6 @@ function bukaLayer(nomor){
 let modelLoaded = false;
 async function muatModel(){
     try {
-        // Gunakan model yang lebih ringan & lebih cepat dimuat
         await faceapi.loadTinyFaceDetectorModel('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/');
         await faceapi.loadFaceLandmarkModel('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/');
         await faceapi.loadFaceRecognitionModel('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/');
@@ -127,7 +141,6 @@ async function daftarWajah(){
     status.textContent = "🔍 Sedang mendeteksi...";
     
     try {
-        // Ganti ke TinyFaceDetector — lebih cepat & lebih peka
         const deteksi = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.3 }))
             .withFaceLandmarks()
             .withFaceDescriptor();
@@ -138,7 +151,6 @@ async function daftarWajah(){
             return;
         }
         
-        // Simpan vektor wajah
         const vektorWajah = Array.from(deteksi.descriptor);
         localStorage.setItem('vektorWajahTersimpan', JSON.stringify(vektorWajah));
         
@@ -181,9 +193,11 @@ async function mulaiKameraVerifikasi(){
     }
 }
 
-async function verifikasiWajah(){
-    const video = document.getElementById('verifyVideo');
+// ===== FUNGSI VERIFIKASI + KILATAN PELANGI =====
+async function verifikasiWajahPelangi(){
+    const pelangi = document.getElementById('pelangi');
     const pesan = document.getElementById('pesanVerifikasi');
+    const video = document.getElementById('verifyVideo');
     const dataTersimpan = localStorage.getItem('vektorWajahTersimpan');
     
     if(!dataTersimpan){
@@ -191,8 +205,19 @@ async function verifikasiWajah(){
         return;
     }
     
-    pesan.innerHTML = `<div class="info">🔍 Sedang memverifikasi...</div>`;
+    pesan.innerHTML = `<div class="info">🔍 PELANGI AKAN MUNCUL... Hadap lurus ke layar!</div>`;
     
+    // Urutan warna pelangi
+    const warna = ["rgba(255,0,0,0.35)", "rgba(255,165,0,0.35)", "rgba(255,255,0,0.35)", "rgba(0,255,0,0.35)", "rgba(0,0,255,0.35)", "rgba(75,0,130,0.35)", "rgba(148,0,211,0.35)"];
+    
+    // Tampilkan kilatan pelangi satu per satu
+    for(let i=0; i<warna.length; i++){
+        pelangi.style.background = warna[i];
+        await new Promise(resolve => setTimeout(resolve, 700));
+    }
+    pelangi.style.background = "transparent";
+    
+    // Setelah pelangi selesai, baru deteksi & verifikasi wajah
     try {
         const deteksi = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.3 }))
             .withFaceLandmarks()
