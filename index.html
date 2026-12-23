@@ -14,11 +14,12 @@
         h2{text-align:center;margin-bottom:20px;color:#222}
         input{width:100%;padding:12px;margin:10px 0;border:1px solid #ddd;border-radius:8px;font-size:16px}
         button{width:100%;padding:13px;margin-top:12px;border:none;border-radius:8px;background:#2563eb;color:white;font-size:17px;cursor:pointer}
-        button:hover{background:#1d4ed8}
-        video,canvas{width:100%;border-radius:10px;margin:12px 0}
+        button:disabled{background:#94a3b8;cursor:not-allowed}
+        video,canvas{width:100%;border-radius:10px;margin:12px 0;background:#000}
         .alert{padding:14px;border-radius:10px;text-align:center;font-weight:bold;margin-top:15px;font-size:18px}
         .success{background:#dcfce7;color:#166534}
         .error{background:#fee2e2;color:#991b1b}
+        .info{background:#e0f2fe;color:#075985;text-align:center;padding:10px;border-radius:8px;margin-bottom:12px}
     </style>
 </head>
 <body>
@@ -37,8 +38,9 @@
     <div class="layer" id="layer2">
         <div class="container">
             <h2>Pendaftaran Wajah</h2>
-            <video id="registerVideo" autoplay playsinline></video>
-            <button onclick="daftarWajah()">Daftarkan Wajah</button>
+            <div class="info" id="statusDaftar">⏳ Sedang menyiapkan sistem, tunggu sebentar...</div>
+            <video id="registerVideo" autoplay playsinline muted></video>
+            <button id="btnDaftar" onclick="daftarWajah()" disabled>Daftarkan Wajah</button>
         </div>
     </div>
 
@@ -46,8 +48,9 @@
     <div class="layer" id="layer3">
         <div class="container">
             <h2>Verifikasi Wajah</h2>
-            <video id="verifyVideo" autoplay playsinline></video>
-            <button onclick="verifikasiWajah()">Verifikasi Sekarang</button>
+            <div class="info" id="statusVerif">⏳ Sedang menyiapkan sistem...</div>
+            <video id="verifyVideo" autoplay playsinline muted></video>
+            <button id="btnVerif" onclick="verifikasiWajah()" disabled>Verifikasi Sekarang</button>
             <div id="pesanVerifikasi"></div>
         </div>
     </div>
@@ -59,7 +62,6 @@ function login(){
     const pass = document.getElementById('password').value;
     if(user === "admin" && pass === "admin"){
         bukaLayer(2);
-        mulaiKameraDaftar();
     }else{
         alert("Username atau Password salah!");
     }
@@ -68,82 +70,152 @@ function login(){
 function bukaLayer(nomor){
     document.querySelectorAll('.layer').forEach(l=>l.classList.remove('active'));
     document.getElementById('layer'+nomor).classList.add('active');
+    if(nomor === 2) mulaiKameraDaftar();
+    if(nomor === 3) mulaiKameraVerifikasi();
 }
 
 // ========== FACE API LOAD MODEL ==========
 let modelLoaded = false;
 async function muatModel(){
-    await faceapi.loadSsdMobilenetv1Model('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/');
-    await faceapi.loadFaceLandmarkModel('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/');
-    await faceapi.loadFaceRecognitionModel('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/');
-    modelLoaded = true;
+    try {
+        await faceapi.loadSsdMobilenetv1Model('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/');
+        await faceapi.loadFaceLandmarkModel('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/');
+        await faceapi.loadFaceRecognitionModel('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/');
+        modelLoaded = true;
+        console.log("Model siap digunakan");
+    } catch (err) {
+        console.error("Gagal memuat model:", err);
+        alert("Gagal memuat model. Cek koneksi internet lalu muat ulang halaman.");
+    }
 }
 muatModel();
 
 // ========== LAYER 2 : KAMERA PENDAFTARAN ==========
 let streamDaftar;
 async function mulaiKameraDaftar(){
-    const video = document.getElementById('registerVideo');
-    streamDaftar = await navigator.mediaDevices.getUserMedia({video:true});
-    video.srcObject = streamDaftar;
+    const status = document.getElementById('statusDaftar');
+    const btn = document.getElementById('btnDaftar');
+    try {
+        const video = document.getElementById('registerVideo');
+        streamDaftar = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 400 }, height: { ideal: 400 } }
+        });
+        video.srcObject = streamDaftar;
+        
+        // Tunggu video siap dan model siap
+        video.onloadedmetadata = () => {
+            const cekSiap = setInterval(() => {
+                if(modelLoaded){
+                    status.textContent = "✅ Sistem siap! Posisikan wajah lalu klik tombol di bawah";
+                    status.style.background = "#dcfce7";
+                    status.style.color = "#166534";
+                    btn.disabled = false;
+                    clearInterval(cekSiap);
+                }
+            }, 300);
+        };
+    } catch (err) {
+        status.textContent = "❌ Tidak bisa mengakses kamera: " + err.message;
+        status.style.background = "#fee2e2";
+        status.style.color = "#991b1b";
+    }
 }
 
 async function daftarWajah(){
-    if(!modelLoaded){alert("Model sedang dimuat, tunggu sebentar!");return;}
     const video = document.getElementById('registerVideo');
-    const deteksi = await faceapi.detectSingleFace(video).withFaceLandmarks().withFaceDescriptor();
-    if(!deteksi){
-        alert("Wajah tidak terdeteksi, coba lagi!");
-        return;
+    const status = document.getElementById('statusDaftar');
+    status.textContent = "🔍 Sedang mendeteksi wajah...";
+    
+    try {
+        const deteksi = await faceapi.detectSingleFace(video, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.4 }))
+            .withFaceLandmarks()
+            .withFaceDescriptor();
+        
+        if(!deteksi){
+            alert("Wajah tidak terdeteksi! Pastikan:\n✅ Cahaya cukup terang\n✅ Wajah terlihat utara\n✅ Lurus menghadap kamera\n✅ Tidak buram/berbayang");
+            status.textContent = "⚠️ Coba lagi, posisikan wajah dengan baik";
+            return;
+        }
+        
+        // Simpan vektor wajah ke localStorage
+        const vektorWajah = Array.from(deteksi.descriptor);
+        localStorage.setItem('vektorWajahTersimpan', JSON.stringify(vektorWajah));
+        
+        if(streamDaftar) streamDaftar.getTracks().forEach(track=>track.stop());
+        alert("✅ Wajah berhasil disimpan! Beralih ke verifikasi...");
+        bukaLayer(3);
+        
+    } catch (err) {
+        alert("Error saat mendaftar: " + err.message);
     }
-    // Simpan vektor wajah ke localStorage
-    const vektorWajah = Array.from(deteksi.descriptor);
-    localStorage.setItem('vektorWajahTersimpan', JSON.stringify(vektorWajah));
-    
-    // Hentikan kamera pendaftaran
-    if(streamDaftar) streamDaftar.getTracks().forEach(track=>track.stop());
-    
-    // Pindah ke Layer 3
-    bukaLayer(3);
-    mulaiKameraVerifikasi();
 }
 
 // ========== LAYER 3 : KAMERA VERIFIKASI ==========
 let streamVerifikasi;
 async function mulaiKameraVerifikasi(){
-    const video = document.getElementById('verifyVideo');
-    streamVerifikasi = await navigator.mediaDevices.getUserMedia({video:true});
-    video.srcObject = streamVerifikasi;
+    const status = document.getElementById('statusVerif');
+    const btn = document.getElementById('btnVerif');
+    try {
+        const video = document.getElementById('verifyVideo');
+        streamVerifikasi = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 400 }, height: { ideal: 400 } }
+        });
+        video.srcObject = streamVerifikasi;
+        
+        video.onloadedmetadata = () => {
+            const cekSiap = setInterval(() => {
+                if(modelLoaded){
+                    status.textContent = "✅ Sistem siap! Posisikan wajah lalu verifikasi";
+                    status.style.background = "#dcfce7";
+                    status.style.color = "#166534";
+                    btn.disabled = false;
+                    clearInterval(cekSiap);
+                }
+            }, 300);
+        };
+    } catch (err) {
+        status.textContent = "❌ Tidak bisa mengakses kamera: " + err.message;
+        status.style.background = "#fee2e2";
+        status.style.color = "#991b1b";
+    }
 }
 
 async function verifikasiWajah(){
-    if(!modelLoaded){alert("Model sedang dimuat, tunggu sebentar!");return;}
     const video = document.getElementById('verifyVideo');
     const pesan = document.getElementById('pesanVerifikasi');
     const dataTersimpan = localStorage.getItem('vektorWajahTersimpan');
+    
     if(!dataTersimpan){
-        pesan.innerHTML = `<div class="alert error">Belum ada wajah yang terdaftar!</div>`;
+        pesan.innerHTML = `<div class="alert error">Belum ada wajah yang terdaftar! Silakan daftar dulu.</div>`;
         return;
     }
+    
+    pesan.innerHTML = `<div class="info">🔍 Sedang memverifikasi...</div>`;
+    
+    try {
+        const deteksi = await faceapi.detectSingleFace(video, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.4 }))
+            .withFaceLandmarks()
+            .withFaceDescriptor();
+        
+        if(!deteksi){
+            pesan.innerHTML = `<div class="alert error">verifikasi wajah gagal</div>`;
+            return;
+        }
 
-    const deteksi = await faceapi.detectSingleFace(video).withFaceLandmarks().withFaceDescriptor();
-    if(!deteksi){
-        pesan.innerHTML = `<div class="alert error">verifikasi wajah gagal</div>`;
-        return;
-    }
+        const vektorTersimpan = new Float32Array(JSON.parse(dataTersimpan));
+        const jarak = faceapi.euclideanDistance(deteksi.descriptor, vektorTersimpan);
 
-    const vektorTersimpan = new Float32Array(JSON.parse(dataTersimpan));
-    const jarak = faceapi.euclideanDistance(deteksi.descriptor, vektorTersimpan);
-
-    if(jarak < 0.6){
-        pesan.innerHTML = `<div class="alert success">verifikasi wajah berhasil</div>`;
-        // Tutup aplikasi dalam 2,5 detik
-        setTimeout(()=>{
-            if(streamVerifikasi) streamVerifikasi.getTracks().forEach(track=>track.stop());
-            window.close();
-        }, 2500);
-    }else{
-        pesan.innerHTML = `<div class="alert error">verifikasi wajah gagal</div>`;
+        if(jarak < 0.6){
+            pesan.innerHTML = `<div class="alert success">verifikasi wajah berhasil</div>`;
+            setTimeout(()=>{
+                if(streamVerifikasi) streamVerifikasi.getTracks().forEach(track=>track.stop());
+                window.close();
+            }, 2500);
+        }else{
+            pesan.innerHTML = `<div class="alert error">verifikasi wajah gagal</div>`;
+        }
+    } catch (err) {
+        pesan.innerHTML = `<div class="alert error">Kesalahan: ${err.message}</div>`;
     }
 }
 </script>
